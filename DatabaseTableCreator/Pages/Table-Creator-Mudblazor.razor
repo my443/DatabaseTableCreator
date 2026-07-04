@@ -1,0 +1,167 @@
+﻿@page "/table-creator-mudblazor"
+@using System.Text
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6">
+    <MudText Typo="Typo.h4" GutterBottom="true">Dynamic SQL Table Creator</MudText>
+    <MudText Typo="Typo.body2" Class="mb-6" Color="Color.Secondary">Configure your schema using MudBlazor inputs to generate instant SQL statements.</MudText>
+
+    <MudGrid>
+        <!-- Configuration Panel -->
+        <MudItem XS="12" MD="7">
+            <MudPaper Class="pa-6" Outlined="true" Square="false">
+                <MudText Typo="Typo.h6" Class="mb-4">Table Settings</MudText>
+
+                <MudTextField @bind-Value="tableName"
+                              Label="Table Name"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              Class="mb-6" />
+
+                <div class="d-flex align-center justify-space-between mb-2">
+                    <MudText Typo="Typo.h6">Columns</MudText>
+                    <MudButton StartIcon="@Icons.Material.Filled.Add"
+                               Color="Color.Primary"
+                               Variant="Variant.Filled"
+                               Size="Size.Small"
+                               OnClick="AddColumn">
+                        Add Column
+                    </MudButton>
+                </div>
+
+                <MudTable Items="columns" Dense="true" Hover="true" Breakpoint="Breakpoint.None" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Column Name</MudTh>
+                    <MudTh Style="width: 180px;">Type</MudTh>
+                    <MudTh Style="width: 70px;">
+                        <div class="d-flex justify-center font-weight-bold">PK</div>
+                    </MudTh>
+                    <MudTh Style="width: 70px;">
+                        <div class="d-flex justify-center font-weight-bold">Null</div>
+                    </MudTh>
+                    <MudTh Style="width: 50px;"></MudTh>
+                </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Column Name">
+                            <MudTextField @bind-Value="context.Name" Margin="Margin.Dense" Variant="Variant.Text" Immediate="true" />
+                        </MudTd>
+                        <MudTd DataLabel="Type">
+                            <MudSelect @bind-Value="context.DataType" Margin="Margin.Dense" T="string" Variant="Variant.Text">
+                                <MudSelectItem Value="@("INT")">INT</MudSelectItem>
+                                <MudSelectItem Value="@("BIGINT")">BIGINT</MudSelectItem>
+                                <MudSelectItem Value="@("VARCHAR(50)")">VARCHAR(50)</MudSelectItem>
+                                <MudSelectItem Value="@("VARCHAR(255)")">VARCHAR(255)</MudSelectItem>
+                                <MudSelectItem Value="@("VARCHAR(MAX)")">VARCHAR(MAX)</MudSelectItem>
+                                <MudSelectItem Value="@("BIT")">BIT (Boolean)</MudSelectItem>
+                                <MudSelectItem Value="@("DATETIME")">DATETIME</MudSelectItem>
+                                <MudSelectItem Value="@("DECIMAL(18,2)")">DECIMAL(18,2)</MudSelectItem>
+                            </MudSelect>
+                        </MudTd>
+                        <MudTd DataLabel="PK" Class="text-center">
+                            <MudCheckBox T="bool" Value="context.IsPrimaryKey" ValueChanged="(val) => HandlePkChange(context, val)" Color="Color.Primary" Dense="true" />
+                        </MudTd>
+                        <MudTd DataLabel="Null" Class="text-center">
+                            <MudCheckBox T="bool" @bind-Value="context.IsNullable" Disabled="context.IsPrimaryKey" Color="Color.Secondary" Dense="true" />
+                        </MudTd>
+                        <MudTd>
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="() => RemoveColumn(context)" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+
+        <!-- Live SQL Output View -->
+        <MudItem XS="12" MD="5">
+            <MudPaper Class="pa-6 h-100" Outlined="true" Style="background-color: var(--mud-palette-background-grey);">
+                <MudText Typo="Typo.h6" Class="mb-4">Generated SQL Script</MudText>
+
+                <div style="background-color: #1e1e1e; color: #d4d4d4; padding: 16px; border-radius: 4px; font-family: 'Courier New', Courier, monospace; font-size: 14px; white-space: pre-wrap; overflow-x: auto; min-height: 250px;">
+                    @GenerateSql()
+                </div>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudContainer>
+
+@code {
+    private string tableName = "Users";
+    private List<ColumnDefinition> columns = new();
+
+    protected override void OnInitialized()
+    {
+        columns.Add(new ColumnDefinition { Name = "Id", DataType = "INT", IsPrimaryKey = true, IsNullable = false });
+        columns.Add(new ColumnDefinition { Name = "Username", DataType = "VARCHAR(50)", IsNullable = false });
+    }
+
+    private void AddColumn()
+    {
+        columns.Add(new ColumnDefinition { Name = "NewColumn", DataType = "VARCHAR(255)", IsNullable = true });
+    }
+
+    private void RemoveColumn(ColumnDefinition col)
+    {
+        columns.Remove(col);
+    }
+
+    private void HandlePkChange(ColumnDefinition col, bool isChecked)
+    {
+        col.IsPrimaryKey = isChecked;
+        if (isChecked)
+        {
+            col.IsNullable = false;
+        }
+    }
+
+    // Helper render fragment to keep the MudTable column headers neatly centered
+    private RenderFragment CreateTextCenterHeader(string text) => builder =>
+    {
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", "text-center w-100 font-weight-bold");
+        builder.AddContent(2, text);
+        builder.CloseElement();
+    };
+
+    private string GenerateSql()
+    {
+        if (string.IsNullOrWhiteSpace(tableName))
+            return "-- Please enter a table name.";
+
+        if (!columns.Any())
+            return "-- Please add at least one column.";
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"CREATE TABLE [{tableName.Trim()}] (");
+
+        var columnLines = new List<string>();
+        var primaryKeys = columns.Where(c => c.IsPrimaryKey).Select(c => $"[{c.Name}]").ToList();
+
+        foreach (var col in columns)
+        {
+            if (string.IsNullOrWhiteSpace(col.Name)) continue;
+
+            string nullability = col.IsPrimaryKey ? "NOT NULL" : (col.IsNullable ? "NULL" : "NOT NULL");
+            string identity = (col.IsPrimaryKey && col.DataType == "INT") ? " IDENTITY(1,1)" : "";
+
+            columnLines.Add($"    [{col.Name.Trim()}] {col.DataType} {nullability}{identity}");
+        }
+
+        if (primaryKeys.Any())
+        {
+            columnLines.Add($"    CONSTRAINT [PK_{tableName.Trim()}] PRIMARY KEY ({string.Join(", ", primaryKeys)})");
+        }
+
+        sb.AppendLine(string.Join($",{Environment.NewLine}", columnLines));
+        sb.Append(");");
+
+        return sb.ToString();
+    }
+
+    public class ColumnDefinition
+    {
+        public string Name { get; set; } = string.Empty;
+        public string DataType { get; set; } = "VARCHAR(255)";
+        public bool IsPrimaryKey { get; set; }
+        public bool IsNullable { get; set; } = true;
+    }
+}
